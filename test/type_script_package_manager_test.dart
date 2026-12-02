@@ -107,13 +107,8 @@ void main() {
       ]);
     });
 
-    test('npm runs the script with --ignore-scripts', () {
-      final cmd = TypeScriptPackageManager.npm.runCommandWithoutHooks('build');
-      expect(cmd!.executable, 'npm');
-      expect(cmd.args, ['run', 'build', '--ignore-scripts']);
-    });
-
-    test('yarn cannot leave them out', () {
+    test('npm and yarn cannot leave out just these two', () {
+      expect(TypeScriptPackageManager.npm.runCommandWithoutHooks('x'), null);
       expect(TypeScriptPackageManager.yarn.runCommandWithoutHooks('x'), null);
     });
   });

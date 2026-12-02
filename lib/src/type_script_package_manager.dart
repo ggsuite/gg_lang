@@ -76,14 +76,16 @@ enum TypeScriptPackageManager {
 
   /// Builds the argv to run the script named [script] *without* the `pre`
   /// and `post` scripts the package manager runs around it — `build`
-  /// without a `prebuild` that runs the tests, for instance. Null for yarn,
-  /// which cannot leave them out.
+  /// without a `prebuild` that runs the tests, for instance. The scripts
+  /// [script] runs itself keep theirs. Null where the package manager cannot
+  /// leave out just these two.
   ///
   /// - pnpm → `pnpm --config.enable-pre-post-scripts=false run <script>`.
   ///   Not `pnpm run --ignore-scripts <script>`: that skips the script
   ///   itself as well and still exits with 0.
-  /// - npm  → `npm run <script> --ignore-scripts` — npm still runs a script
-  ///   it is told to run and leaves out only its pre and post scripts.
+  /// - npm  → null: `npm run <script> --ignore-scripts` passes the setting
+  ///   on to every `npm run` inside the script, whose pre and post scripts
+  ///   then go missing too.
   /// - yarn → null
   ({String executable, List<String> args})? runCommandWithoutHooks(
     String script,
@@ -92,11 +94,7 @@ enum TypeScriptPackageManager {
       executable: 'pnpm',
       args: ['--config.enable-pre-post-scripts=false', 'run', script],
     ),
-    TypeScriptPackageManager.npm => (
-      executable: 'npm',
-      args: ['run', script, '--ignore-scripts'],
-    ),
-    TypeScriptPackageManager.yarn => null,
+    TypeScriptPackageManager.npm || TypeScriptPackageManager.yarn => null,
   };
 
   /// Builds the argv to upgrade the project's dependencies.

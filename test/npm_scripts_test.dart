@@ -144,6 +144,24 @@ void main() {
     });
   });
 
+  group('buildHooksOnlyTest', () {
+    bool hooksOf(Map<String, String> scripts) {
+      File('${tmp.path}/package.json')
+          .writeAsStringSync(jsonEncode({'scripts': scripts}));
+      return buildHooksOnlyTest(tmp);
+    }
+
+    test('is true without hooks or with a prebuild that tests', () {
+      expect(hooksOf({'build': 'tsc'}), isTrue);
+      expect(hooksOf({'build': 'tsc', 'prebuild': 'pnpm test'}), isTrue);
+    });
+
+    test('is false with a postbuild or a prebuild that does more', () {
+      expect(hooksOf({'build': 'tsc', 'postbuild': 'node x.js'}), isFalse);
+      expect(hooksOf({'build': 'tsc', 'prebuild': 'node gen.js'}), isFalse);
+    });
+  });
+
   group('runsNpmScript', () {
     test('accepts every form that runs the script', () {
       for (final command in [

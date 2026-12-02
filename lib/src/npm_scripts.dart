@@ -76,10 +76,22 @@ bool publishLifecycleOnlyTestsAndBuilds(Directory directory) {
     return false;
   }
   final publishScript = publishScripts.single;
-  final prebuild = scripts['prebuild'];
   return (publishScript == 'prepublishOnly' || publishScript == 'prepublish') &&
       runsNpmScript(scripts[publishScript]!, 'build') &&
-      !scripts.containsKey('postbuild') &&
+      _buildHooksOnlyTest(scripts);
+}
+
+// .............................................................................
+/// Whether the hooks around the `build` script of the package in
+/// [directory] do nothing but test: no `postbuild`, and a `prebuild`, if
+/// any, runs `test`. Then `build` can run without them where the tests run
+/// anyway.
+bool buildHooksOnlyTest(Directory directory) =>
+    _buildHooksOnlyTest(readNpmScripts(directory));
+
+bool _buildHooksOnlyTest(Map<String, String> scripts) {
+  final prebuild = scripts['prebuild'];
+  return !scripts.containsKey('postbuild') &&
       (prebuild == null || runsNpmScript(prebuild, 'test'));
 }
 
