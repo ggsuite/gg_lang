@@ -15,7 +15,7 @@
   "domain": [
     "ProjectType, detectProjectType; LanguageCatalog (install/analyze/format/test/publish commands)",
     "TypeScript package managers: update/pin/publish argv, run a script without its pre/post scripts, lock files, npm manifest helpers",
-    "npm scripts: publish lifecycle that only tests and builds, build hooks that only test, runsNpmScript",
+    "npm scripts: publish lifecycle that only tests and builds, build command without the tests of its prebuild",
     "publish targets, registry resolver and waiter (pub.dev, npm)",
   ],
 

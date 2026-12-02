@@ -71,10 +71,18 @@ void main() {
     });
   });
 
+  // Writes a package.json declaring [scripts], next to an optional lock file.
+  void writeScripts(Map<String, String> scripts, {String? lockFile}) {
+    File('${tmp.path}/package.json')
+        .writeAsStringSync(jsonEncode({'scripts': scripts}));
+    if (lockFile != null) {
+      File('${tmp.path}/$lockFile').writeAsStringSync('');
+    }
+  }
+
   group('publishLifecycleOnlyTestsAndBuilds', () {
     bool lifecycleOf(Map<String, String> scripts) {
-      File('${tmp.path}/package.json')
-          .writeAsStringSync(jsonEncode({'scripts': scripts}));
+      writeScripts(scripts);
       return publishLifecycleOnlyTestsAndBuilds(tmp);
     }
 
@@ -104,6 +112,27 @@ void main() {
       );
     });
 
+    test('accepts every form that runs build and test', () {
+      for (final build in [
+        'pnpm build',
+        'pnpm run build',
+        'yarn build',
+        'yarn run build',
+        'npm run build',
+        'npm run-script build',
+        '  pnpm   run   build  ',
+      ]) {
+        expect(
+          lifecycleOf({...plain, 'prepublishOnly': build}),
+          isTrue,
+          reason: build,
+        );
+      }
+      for (final test in ['npm test', 'npm t', 'pnpm test', 'yarn run test']) {
+        expect(lifecycleOf({...plain, 'prebuild': test}), isTrue, reason: test);
+      }
+    });
+
     test('is false without a publish script', () {
       expect(lifecycleOf({...plain}..remove('prepublishOnly')), isFalse);
     });
@@ -118,14 +147,22 @@ void main() {
       }
     });
 
-    test('is false when the publish script does more than build', () {
-      expect(
-        lifecycleOf({
-          ...plain,
-          'prepublishOnly': 'pnpm run build && pnpm test',
-        }),
-        isFalse,
-      );
+    test('is false when the publish script does not just build', () {
+      for (final command in [
+        'pnpm run build && pnpm test',
+        'npm build',
+        'pnpm run lint',
+        'npx build',
+        'pnpm run build --watch',
+        'pnpm',
+        '',
+      ]) {
+        expect(
+          lifecycleOf({...plain, 'prepublishOnly': command}),
+          isFalse,
+          reason: command,
+        );
+      }
     });
 
     test('is false when the build has a postbuild', () {
@@ -144,60 +181,36 @@ void main() {
     });
   });
 
-  group('buildHooksOnlyTest', () {
-    bool hooksOf(Map<String, String> scripts) {
-      File('${tmp.path}/package.json')
-          .writeAsStringSync(jsonEncode({'scripts': scripts}));
-      return buildHooksOnlyTest(tmp);
-    }
-
-    test('is true without hooks or with a prebuild that tests', () {
-      expect(hooksOf({'build': 'tsc'}), isTrue);
-      expect(hooksOf({'build': 'tsc', 'prebuild': 'pnpm test'}), isTrue);
+  group('buildCommandWithoutTests', () {
+    test('is the plain build without a prebuild', () {
+      writeScripts({'build': 'tsc', 'postbuild': 'node x.js'});
+      expect(buildCommandWithoutTests(tmp)!.args, ['run', 'build']);
     });
 
-    test('is false with a postbuild or a prebuild that does more', () {
-      expect(hooksOf({'build': 'tsc', 'postbuild': 'node x.js'}), isFalse);
-      expect(hooksOf({'build': 'tsc', 'prebuild': 'node gen.js'}), isFalse);
-    });
-  });
-
-  group('runsNpmScript', () {
-    test('accepts every form that runs the script', () {
-      for (final command in [
-        'pnpm build',
-        'pnpm run build',
-        'yarn build',
-        'yarn run build',
-        'npm run build',
-        'npm run-script build',
-        '  pnpm   run   build  ',
-      ]) {
-        expect(runsNpmScript(command, 'build'), isTrue, reason: command);
-      }
+    test('leaves out a prebuild that only tests, with pnpm', () {
+      writeScripts({
+        'build': 'tsc',
+        'prebuild': 'pnpm test',
+      }, lockFile: 'pnpm-lock.yaml');
+      expect(buildCommandWithoutTests(tmp)!.args, [
+        '--config.enable-pre-post-scripts=false',
+        'run',
+        'build',
+      ]);
     });
 
-    test('accepts the scripts npm runs without »run«', () {
-      expect(runsNpmScript('npm test', 'test'), isTrue);
-      expect(runsNpmScript('npm t', 'test'), isTrue);
-      expect(runsNpmScript('npm start', 'start'), isTrue);
-    });
-
-    test('rejects »npm build«, which runs no script', () {
-      expect(runsNpmScript('npm build', 'build'), isFalse);
-    });
-
-    test('rejects another script, another tool or more words', () {
-      for (final command in [
-        'pnpm run lint',
-        'pnpm lint',
-        'npx build',
-        'pnpm run build --watch',
-        'pnpm',
-        '',
-      ]) {
-        expect(runsNpmScript(command, 'build'), isFalse, reason: command);
-      }
+    test('is null where the tests cannot be left out', () {
+      writeScripts({'build': 'tsc', 'prebuild': 'node gen.js'});
+      expect(buildCommandWithoutTests(tmp), isNull);
+      writeScripts({
+        'build': 'tsc',
+        'prebuild': 'pnpm test',
+        'postbuild': 'node x.js',
+      });
+      expect(buildCommandWithoutTests(tmp), isNull);
+      // npm cannot leave out just the hooks of build.
+      writeScripts({'build': 'tsc', 'prebuild': 'npm test'});
+      expect(buildCommandWithoutTests(tmp), isNull);
     });
   });
 
