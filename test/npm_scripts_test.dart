@@ -4,6 +4,7 @@
 // Use of this source code is governed by terms that can be
 // found in the LICENSE file in the root of this package.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:gg_lang/gg_lang.dart';
@@ -67,6 +68,149 @@ void main() {
       File('${tmp.path}/package.json')
           .writeAsStringSync('{"scripts":{"lint":"eslint"}}');
       expect(hasNpmScript(tmp, 'test'), isFalse);
+    });
+  });
+
+  // Writes a package.json declaring [scripts], next to an optional lock file.
+  void writeScripts(Map<String, String> scripts, {String? lockFile}) {
+    File('${tmp.path}/package.json')
+        .writeAsStringSync(jsonEncode({'scripts': scripts}));
+    if (lockFile != null) {
+      File('${tmp.path}/$lockFile').writeAsStringSync('');
+    }
+  }
+
+  group('publishLifecycleOnlyTestsAndBuilds', () {
+    bool lifecycleOf(Map<String, String> scripts) {
+      writeScripts(scripts);
+      return publishLifecycleOnlyTestsAndBuilds(tmp);
+    }
+
+    const plain = {
+      'test': 'vitest run',
+      'build': 'vite build && tsc',
+      'prebuild': 'npm run test',
+      'prepublishOnly': 'npm run build',
+    };
+
+    test('is true when the publish only builds and the build tests', () {
+      expect(lifecycleOf(plain), isTrue);
+    });
+
+    test('is true without a prebuild', () {
+      expect(lifecycleOf({...plain}..remove('prebuild')), isTrue);
+    });
+
+    test('accepts the older prepublish', () {
+      expect(
+        lifecycleOf(
+          {...plain}
+            ..remove('prepublishOnly')
+            ..['prepublish'] = 'pnpm build',
+        ),
+        isTrue,
+      );
+    });
+
+    test('accepts every form that runs build and test', () {
+      for (final build in [
+        'pnpm build',
+        'pnpm run build',
+        'yarn build',
+        'yarn run build',
+        'npm run build',
+        'npm run-script build',
+        '  pnpm   run   build  ',
+      ]) {
+        expect(
+          lifecycleOf({...plain, 'prepublishOnly': build}),
+          isTrue,
+          reason: build,
+        );
+      }
+      for (final test in ['npm test', 'npm t', 'pnpm test', 'yarn run test']) {
+        expect(lifecycleOf({...plain, 'prebuild': test}), isTrue, reason: test);
+      }
+    });
+
+    test('is false without a publish script', () {
+      expect(lifecycleOf({...plain}..remove('prepublishOnly')), isFalse);
+    });
+
+    test('is false when another script runs around the publish', () {
+      for (final script in ['prepack', 'prepare', 'postpack', 'postpublish']) {
+        expect(
+          lifecycleOf({...plain, script: 'node x.js'}),
+          isFalse,
+          reason: script,
+        );
+      }
+    });
+
+    test('is false when the publish script does not just build', () {
+      for (final command in [
+        'pnpm run build && pnpm test',
+        'npm build',
+        'pnpm run lint',
+        'npx build',
+        'pnpm run build --watch',
+        'pnpm',
+        '',
+      ]) {
+        expect(
+          lifecycleOf({...plain, 'prepublishOnly': command}),
+          isFalse,
+          reason: command,
+        );
+      }
+    });
+
+    test('is false when the build has a postbuild', () {
+      expect(lifecycleOf({...plain, 'postbuild': 'node copy.js'}), isFalse);
+    });
+
+    test('is false when the prebuild does more than test', () {
+      expect(
+        lifecycleOf({...plain, 'prebuild': 'npm run test && node gen.js'}),
+        isFalse,
+      );
+    });
+
+    test('is false without a package.json', () {
+      expect(publishLifecycleOnlyTestsAndBuilds(tmp), isFalse);
+    });
+  });
+
+  group('buildCommandWithoutTests', () {
+    test('is the plain build without a prebuild', () {
+      writeScripts({'build': 'tsc', 'postbuild': 'node x.js'});
+      expect(buildCommandWithoutTests(tmp)!.args, ['run', 'build']);
+    });
+
+    test('leaves out a prebuild that only tests, with pnpm', () {
+      writeScripts({
+        'build': 'tsc',
+        'prebuild': 'pnpm test',
+      }, lockFile: 'pnpm-lock.yaml');
+      expect(buildCommandWithoutTests(tmp)!.args, [
+        '--config.enable-pre-post-scripts=false',
+        'run',
+        'build',
+      ]);
+    });
+
+    test('is null where the tests cannot be left out', () {
+      writeScripts({'build': 'tsc', 'prebuild': 'node gen.js'});
+      expect(buildCommandWithoutTests(tmp), isNull);
+      writeScripts({
+        'build': 'tsc',
+        'prebuild': 'pnpm test',
+        'postbuild': 'node x.js',
+      });
+      expect(buildCommandWithoutTests(tmp), isNull);
+      // npm cannot leave out just the hooks of build.
+      writeScripts({'build': 'tsc', 'prebuild': 'npm test'});
+      expect(buildCommandWithoutTests(tmp), isNull);
     });
   });
 

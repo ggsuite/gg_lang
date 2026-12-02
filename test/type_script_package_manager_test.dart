@@ -96,6 +96,23 @@ void main() {
     });
   });
 
+  group('TypeScriptPackageManager.runCommandWithoutHooks', () {
+    test('pnpm switches its pre and post scripts off', () {
+      final cmd = TypeScriptPackageManager.pnpm.runCommandWithoutHooks('build');
+      expect(cmd!.executable, 'pnpm');
+      expect(cmd.args, [
+        '--config.enable-pre-post-scripts=false',
+        'run',
+        'build',
+      ]);
+    });
+
+    test('npm and yarn cannot leave out just these two', () {
+      expect(TypeScriptPackageManager.npm.runCommandWithoutHooks('x'), null);
+      expect(TypeScriptPackageManager.yarn.runCommandWithoutHooks('x'), null);
+    });
+  });
+
   group('TypeScriptPackageManager.publishCommand', () {
     test('pnpm publishes with --no-git-checks', () {
       final cmd = TypeScriptPackageManager.pnpm.publishCommand;
