@@ -45,6 +45,78 @@ bool hasNpmScript(Directory directory, String name) =>
     readNpmScripts(directory).containsKey(name);
 
 // .............................................................................
+/// The scripts npm and pnpm run around a `publish`, unless it is given
+/// `--ignore-scripts`.
+const List<String> npmPublishLifecycleScripts = <String>[
+  'prepublishOnly',
+  'prepublish',
+  'prepack',
+  'prepare',
+  'postpack',
+  'publish',
+  'postpublish',
+];
+
+// .............................................................................
+/// Whether the publish lifecycle of the package in [directory] does nothing
+/// but test and build, so a caller can run the two itself and publish with
+/// `--ignore-scripts`:
+///
+/// - its only publish script is `prepublishOnly` (or the older `prepublish`)
+///   and it runs `build`,
+/// - `build` has no `postbuild`, and a `prebuild` runs `test`.
+///
+/// Anything else around the publish — a `prepack`, a `prepare`, a
+/// `prebuild` that also generates code — keeps the package manager's own
+/// lifecycle.
+bool publishLifecycleOnlyTestsAndBuilds(Directory directory) {
+  final scripts = readNpmScripts(directory);
+  final publishScripts = npmPublishLifecycleScripts.where(scripts.containsKey);
+  if (publishScripts.length != 1) {
+    return false;
+  }
+  final publishScript = publishScripts.single;
+  final prebuild = scripts['prebuild'];
+  return (publishScript == 'prepublishOnly' || publishScript == 'prepublish') &&
+      runsNpmScript(scripts[publishScript]!, 'build') &&
+      !scripts.containsKey('postbuild') &&
+      (prebuild == null || runsNpmScript(prebuild, 'test'));
+}
+
+// .............................................................................
+/// Whether [command] does nothing but run the npm script [script]:
+/// `pnpm <script>`, `yarn <script>` and `<pm> run <script>` for pnpm, yarn
+/// and npm (also `run-script`). npm runs only a few scripts without `run` —
+/// `npm test` (or `npm t`), `npm start`, `npm stop`, `npm restart`; an
+/// `npm build` runs no script at all.
+bool runsNpmScript(String command, String script) {
+  final words = command.trim().split(RegExp(r'\s+'));
+  final manager = words.first;
+  if (!const {'pnpm', 'yarn', 'npm'}.contains(manager)) {
+    return false;
+  }
+  if (words.length == 3) {
+    return (words[1] == 'run' || words[1] == 'run-script') &&
+        words[2] == script;
+  }
+  if (words.length != 2) {
+    return false;
+  }
+  if (manager != 'npm') {
+    return words[1] == script;
+  }
+  return (_npmDirectScripts[script] ?? const <String>{}).contains(words[1]);
+}
+
+/// The scripts npm runs without `run`, each with the words that name it.
+const Map<String, Set<String>> _npmDirectScripts = {
+  'test': {'test', 't', 'tst'},
+  'start': {'start'},
+  'stop': {'stop'},
+  'restart': {'restart'},
+};
+
+// .............................................................................
 /// The names of every dependency the `package.json` in [directory] declares —
 /// `dependencies`, `devDependencies`, `peerDependencies` and
 /// `optionalDependencies`.

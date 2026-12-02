@@ -4,6 +4,7 @@
 // Use of this source code is governed by terms that can be
 // found in the LICENSE file in the root of this package.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:gg_lang/gg_lang.dart';
@@ -67,6 +68,118 @@ void main() {
       File('${tmp.path}/package.json')
           .writeAsStringSync('{"scripts":{"lint":"eslint"}}');
       expect(hasNpmScript(tmp, 'test'), isFalse);
+    });
+  });
+
+  group('publishLifecycleOnlyTestsAndBuilds', () {
+    bool lifecycleOf(Map<String, String> scripts) {
+      File('${tmp.path}/package.json')
+          .writeAsStringSync(jsonEncode({'scripts': scripts}));
+      return publishLifecycleOnlyTestsAndBuilds(tmp);
+    }
+
+    const plain = {
+      'test': 'vitest run',
+      'build': 'vite build && tsc',
+      'prebuild': 'npm run test',
+      'prepublishOnly': 'npm run build',
+    };
+
+    test('is true when the publish only builds and the build tests', () {
+      expect(lifecycleOf(plain), isTrue);
+    });
+
+    test('is true without a prebuild', () {
+      expect(lifecycleOf({...plain}..remove('prebuild')), isTrue);
+    });
+
+    test('accepts the older prepublish', () {
+      expect(
+        lifecycleOf(
+          {...plain}
+            ..remove('prepublishOnly')
+            ..['prepublish'] = 'pnpm build',
+        ),
+        isTrue,
+      );
+    });
+
+    test('is false without a publish script', () {
+      expect(lifecycleOf({...plain}..remove('prepublishOnly')), isFalse);
+    });
+
+    test('is false when another script runs around the publish', () {
+      for (final script in ['prepack', 'prepare', 'postpack', 'postpublish']) {
+        expect(
+          lifecycleOf({...plain, script: 'node x.js'}),
+          isFalse,
+          reason: script,
+        );
+      }
+    });
+
+    test('is false when the publish script does more than build', () {
+      expect(
+        lifecycleOf({
+          ...plain,
+          'prepublishOnly': 'pnpm run build && pnpm test',
+        }),
+        isFalse,
+      );
+    });
+
+    test('is false when the build has a postbuild', () {
+      expect(lifecycleOf({...plain, 'postbuild': 'node copy.js'}), isFalse);
+    });
+
+    test('is false when the prebuild does more than test', () {
+      expect(
+        lifecycleOf({...plain, 'prebuild': 'npm run test && node gen.js'}),
+        isFalse,
+      );
+    });
+
+    test('is false without a package.json', () {
+      expect(publishLifecycleOnlyTestsAndBuilds(tmp), isFalse);
+    });
+  });
+
+  group('runsNpmScript', () {
+    test('accepts every form that runs the script', () {
+      for (final command in [
+        'pnpm build',
+        'pnpm run build',
+        'yarn build',
+        'yarn run build',
+        'npm run build',
+        'npm run-script build',
+        '  pnpm   run   build  ',
+      ]) {
+        expect(runsNpmScript(command, 'build'), isTrue, reason: command);
+      }
+    });
+
+    test('accepts the scripts npm runs without »run«', () {
+      expect(runsNpmScript('npm test', 'test'), isTrue);
+      expect(runsNpmScript('npm t', 'test'), isTrue);
+      expect(runsNpmScript('npm start', 'start'), isTrue);
+    });
+
+    test('rejects »npm build«, which runs no script', () {
+      expect(runsNpmScript('npm build', 'build'), isFalse);
+    });
+
+    test('rejects another script, another tool or more words', () {
+      for (final command in [
+        'pnpm run lint',
+        'pnpm lint',
+        'npx build',
+        'pnpm run build --watch',
+        'pnpm',
+        '',
+      ]) {
+        expect(runsNpmScript(command, 'build'), isFalse, reason: command);
+      }
     });
   });
 

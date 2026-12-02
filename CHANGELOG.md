@@ -5,6 +5,7 @@
 ### Changed
 
 - Upgrade the SDK and the DNA and run migrate_doc_structure.dart
+- Run a script without its pre and post scripts, and tell whether a publish only tests and builds
 
 ## 0.8.5 - 2026-11-23
 
